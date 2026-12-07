@@ -180,26 +180,31 @@ def github_token() -> str | None:
     return _token_cache
 
 
+def _to_api(url: str) -> str:
+    """raw.githubusercontent.com/owner/repo/branch/path -> api contents (без CDN-кеша)."""
+    if "raw.githubusercontent.com/" not in url:
+        return url
+    owner, repo, branch, path = url.split("raw.githubusercontent.com/", 1)[1].split("/", 3)
+    return f"https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={branch}"
+
+
 def fetch_raw(url: str) -> bytes:
-    """Сначала анонимно (обе репы публичные), токен — только если 404/лимит."""
+    """api.github.com с Accept: raw — raw.githubusercontent отдаёт из кеша до 5 минут."""
     ctx = ssl.create_default_context()
+    api = _to_api(url)
+    headers = dict(UA, Accept="application/vnd.github.raw")
+
     try:
-        req = urllib.request.Request(url, headers=dict(UA))
+        req = urllib.request.Request(api, headers=dict(headers))
         with urllib.request.urlopen(req, timeout=60, context=ctx) as resp:
             return resp.read()
     except Exception as anon_exc:
         token = github_token()
         if not token:
             raise
-        if "raw.githubusercontent.com/" not in url:
-            raise
-        owner, repo, branch, path = url.split("raw.githubusercontent.com/", 1)[1].split("/", 3)
-        api = f"https://api.github.com/repos/{owner}/{repo}/contents/{path}?ref={branch}"
-        headers = dict(UA, Authorization=f"Bearer {token}",
-                       Accept="application/vnd.github.raw")
         try:
-            with urllib.request.urlopen(urllib.request.Request(api, headers=headers),
-                                        timeout=60, context=ctx) as resp:
+            req = urllib.request.Request(api, headers=dict(headers, Authorization=f"Bearer {token}"))
+            with urllib.request.urlopen(req, timeout=60, context=ctx) as resp:
                 return resp.read()
         except Exception as token_exc:
             raise RuntimeError(f"анонимно: {anon_exc}; с токеном: {token_exc}") from anon_exc
