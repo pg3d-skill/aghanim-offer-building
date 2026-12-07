@@ -488,14 +488,15 @@ def ensure_windows_dependencies() -> None:
 
 
 # ── ФАЗА 2 ──────────────────────────────────────────────────────────────────
-def run_command(cmd: list[str], title: str) -> None:
+def run_command(cmd: list[str], title: str, timeout: int = TIMEOUT,
+                env: dict | None = None) -> None:
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=TIMEOUT)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env=env)
     except FileNotFoundError as exc:
         check(False, title, f"не запустить: {exc}")
         return
     except subprocess.TimeoutExpired:
-        check(False, title, f"таймаут {TIMEOUT} с")
+        check(False, title, f"таймаут {timeout} с")
         return
     tail = (proc.stdout or proc.stderr or "").strip().splitlines()
     check(proc.returncode == 0, title, tail[-1] if tail else f"код выхода {proc.returncode}")
@@ -539,7 +540,19 @@ def run_checks() -> None:
 
     py = ROOT / "scripts" / "fetch-aghanim-hub.py"
     if py.exists():
-        run_command([sys.executable, str(py), "--selftest"], "fetch-aghanim-hub.py --selftest")
+        # этот «selftest» на деле прогоняет всю цепочку заново: качает avaigen и запускает
+        note("fetch-aghanim-hub.py --selftest — это полный повторный прогон, не быстрый")
+        env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
+        token = github_token()
+        if token:
+            env["GITHUB_TOKEN"] = token
+        sha = avaigen_sha()
+        if sha:
+            env["AGHANIM_SHA256"] = sha
+        run_command([sys.executable, str(py), "--selftest"],
+                    "fetch-aghanim-hub.py --selftest", timeout=RUN_TIMEOUT, env=env)
+        if not CHECK.exists():
+            note("selftest унёс scripts/aghanim-check — восстановлю перед запуском")
     else:
         note("fetch-aghanim-hub.py нет — пропуск (на аудит не влияет)")
 
@@ -579,6 +592,9 @@ def avaigen_sha() -> str | None:
 
 def run_audit() -> None:
     _out("\nФАЗА 3 — запуск аудита\n")
+    if not CHECK.exists() and not fetch_check():
+        check(False, "aghanim-check на месте", "файл пропал и не скачался")
+        return
     env = dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8")
     token = github_token()
     if token:
