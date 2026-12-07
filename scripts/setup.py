@@ -498,8 +498,15 @@ def run_command(cmd: list[str], title: str, timeout: int = TIMEOUT,
     except subprocess.TimeoutExpired:
         check(False, title, f"таймаут {timeout} с")
         return
-    tail = (proc.stdout or proc.stderr or "").strip().splitlines()
-    check(proc.returncode == 0, title, tail[-1] if tail else f"код выхода {proc.returncode}")
+    output = (proc.stdout or proc.stderr or "").strip().splitlines()
+    ok = proc.returncode == 0
+    if ok:
+        check(True, title)
+        return
+    check(False, title, f"код выхода {proc.returncode}")
+    # при падении показываем хвост: иначе разбирать нечего
+    for line in output[-15:]:
+        _out(f"    | {line}")
 
 
 def run_checks() -> None:
