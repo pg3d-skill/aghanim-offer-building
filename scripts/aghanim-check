@@ -388,10 +388,17 @@ def main() -> int:
     args = [pwsh, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(DEST)]
     args += argv if argv else ["-selftest"]
 
+    # токен передаём ребёнку: в репе он не лежит, push protection на нём срабатывает
+    env = dict(os.environ)
+    token = github_token()
+    if token:
+        env["AGHANIM_GH_TOKEN"] = token
+        env.setdefault("GITHUB_TOKEN", token)
+
     started_at = time.time()
     try:
         proc = subprocess.Popen(args, cwd=str(WORKDIR), close_fds=True,
-                                stdin=subprocess.DEVNULL)
+                                stdin=subprocess.DEVNULL, env=env)
     except Exception as exc:
         fail(f"запуск не удался: {exc}")
         return 1
