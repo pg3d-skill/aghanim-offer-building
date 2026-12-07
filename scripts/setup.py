@@ -566,13 +566,14 @@ def run_checks() -> None:
 
 # ── ФАЗА 3 ──────────────────────────────────────────────────────────────────
 def fetch_check() -> bool:
-    if CHECK.exists():
-        note(f"{CHECK} уже есть — не качаю")
-        return True
+    # качаю всегда: файл мог остаться от прошлого прогона и быть старее хеша
     _out(f"\nСкачиваю aghanim-check из {CHECK_REPO}…")
     try:
         data = fetch_raw(RAW_CHECK)
     except Exception as exc:
+        if CHECK.exists():
+            note(f"скачать не вышло ({type(exc).__name__}: {exc}) — остаюсь на локальной копии")
+            return True
         check(False, f"скачать aghanim-check из {CHECK_REPO}", f"{type(exc).__name__}: {exc}")
         if not github_token():
             note("токена нет — приватная репа на анонимный запрос отдаст 404. "
